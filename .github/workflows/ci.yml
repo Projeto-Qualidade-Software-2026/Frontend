@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+# Um push novo na mesma branch cancela a execução anterior, que ficou obsoleta.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
+# Todos os jobs rodam em paralelo: o tempo total é o do mais lento (~1 min).
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
+  test:
+    name: Testes e cobertura
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # Unit (cliente da API), integração (telas + rotas + API falsa) e arquitetura.
+      # Reprova se a cobertura cair abaixo dos thresholds do vite.config.ts.
+      - run: npm run test:coverage
+      - name: Relatório de cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobertura-frontend
+          path: coverage/lcov-report
+          if-no-files-found: ignore
+
+  build:
+    name: Type check e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # "tsc -b" checa os tipos do app e dos testes; depois o Vite gera o dist/.
+      - run: npm run build
+        env:
+          VITE_API_URL: https://api.exemplo.invalid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-frontend
+          path: dist
+          retention-days: 7
+
+  seguranca:
+    name: Segurança
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Bloqueante: dependências que vão para o navegador não podem ter falha alta ou crítica.
+      - name: Vulnerabilidades nas dependências de produção (npm audit)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Nenhum .env com segredo versionado
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\.local|\.production)?$'; then
+            echo "::error title=Segredo versionado::Arquivo .env commitado. Remova-o do repositório."
+            exit 1
+          fi
