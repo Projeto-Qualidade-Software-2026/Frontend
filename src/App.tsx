@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components'
 import { AuthPage, ComposePage, ExplorePage, FeedPage, FriendsPage, ProfilePage } from './pages'
 import { AppProvider } from './state'
@@ -17,7 +17,7 @@ function RoutedApp() {
       <Route path="profile" element={<ProfilePage />} />
       <Route path="compose" element={<ComposePage />} />
     </Route>
-    <Route path="*" element={<FeedPage />} />
+    <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></div>
 }
 

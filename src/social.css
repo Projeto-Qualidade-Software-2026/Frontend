@@ -91,3 +91,14 @@ body { margin: 0; }
   .auth-page { padding:0 16px; }.auth-header { height:60px; }.auth-layout { display:block; min-height:auto; padding:22px 0 30px; }.auth-art { min-height:175px; margin-bottom:26px; }.auth-art-copy { right:17px; bottom:17px; left:17px; }.auth-art-copy h1 { max-width:300px; font-size:25px; }.auth-form { max-width:none; padding:0 4px; }.auth-form h2 { font-size:26px; }
 }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important; transition-duration:.01ms!important; } }
+/* Integração com a API: avatar por iniciais, formulários e mensagens. */
+.avatar-initials { display:inline-grid; place-items:center; background:var(--green-soft); color:var(--green); font-size:13px; font-weight:700; letter-spacing:.5px; user-select:none; }
+.avatar-large.avatar-initials { font-size:18px; }.profile-avatar .avatar-initials { font-size:24px; }
+.form-error { margin:10px 0 0; color:#c2410c; font-size:11px; font-weight:600; }
+.form-notice { margin:10px 0 0; color:var(--muted); font-size:11px; }
+.inline-form { display:flex; gap:9px; margin-top:12px; }
+.inline-form input,.profile-edit input { flex:1; min-width:0; height:36px; padding:0 12px; border:1px solid var(--line); border-radius:7px; outline-color:var(--green); background:var(--surface); color:var(--text); font:inherit; font-size:12px; }
+.profile-edit { display:grid; gap:10px; padding-top:48px; }
+.profile-edit label { display:grid; gap:6px; color:var(--text); font-size:11px; font-weight:700; }
+.profile-edit-actions { display:flex; justify-content:flex-end; align-items:center; gap:9px; }.profile-edit-actions .outline-button { margin:0; }
+.profile-stats .text-action { margin-left:auto; }

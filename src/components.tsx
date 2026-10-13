@@ -1,12 +1,15 @@
 import { BadgeCheck, Compass, Heart, House, MessageCircle, Moon, MoreHorizontal, Repeat2, Search, Sun, Users, type LucideIcon } from 'lucide-react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, Navigate, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useState, type ReactNode } from 'react'
 import { useApp } from './useApp'
 import type { Post } from './data'
 
-const avatarAlex = 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=120&h=120&fit=crop&crop=faces'
-
+// O back ainda não guarda foto: sem src, mostra as iniciais do nome.
 function Avatar({ src, alt, size = 'medium' }: { src: string; alt: string; size?: 'small' | 'medium' | 'large' }) {
+  if (!src) {
+    const initials = alt.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '?'
+    return <span className={`avatar avatar-${size} avatar-initials`} role="img" aria-label={alt}>{initials}</span>
+  }
   return <img className={`avatar avatar-${size}`} src={src} alt={alt} />
 }
 
@@ -19,7 +22,7 @@ export function ThemeButton() {
 }
 
 export function AppShell() {
-  const { theme } = useApp()
+  const { theme, user, authReady } = useApp()
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const navItems: { to: string; label: string; icon: LucideIcon }[] = [
@@ -32,6 +35,11 @@ export function AppShell() {
     if (search.trim()) navigate(`/explore?q=${encodeURIComponent(search.trim())}`)
   }
 
+  // Rotas internas exigem sessão: sem usuário, vai para o login.
+  if (!authReady) return <div className="app-frame" data-theme={theme}><p className="data-mode-note">Carregando sessão…</p></div>
+  if (!user) return <Navigate to="/login" replace />
+  const handle = `@${user.identificador_publico}`
+
   return <div className="app-frame" data-theme={theme}>
     <div className="app-layout">
       <aside className="sidebar">
@@ -41,12 +49,11 @@ export function AppShell() {
         </nav>
         <Link to="/compose" className="publish-button"><span>Escrever</span><span className="publish-plus">+</span></Link>
         <div className="sidebar-bottom"><ThemeButton /><span className="theme-label">{theme === 'light' ? 'Tema claro' : 'Tema escuro'}</span>
-          <Link to="/profile" className="account-chip"><Avatar src={avatarAlex} alt="Alex Oliveira" size="small" /><span className="account-copy"><strong>Alex Oliveira</strong><small>@alexoliveira</small></span><MoreHorizontal size={18} /></Link>
+          <Link to="/profile" className="account-chip"><Avatar src="" alt={user.nome} size="small" /><span className="account-copy"><strong>{user.nome}</strong><small>{handle}</small></span><MoreHorizontal size={18} /></Link>
         </div>
       </aside>
 
-        <header className="mobile-header"><Link to="/" className="brand"><span className="brand-symbol">T</span><span>Post</span></Link><Link to="/profile" aria-label="Abrir perfil"><Avatar src={avatarAlex} alt="Alex Oliveira" size="small" /></Link></header>
-      <header className="mobile-header"><Link to="/" className="brand"><span className="brand-symbol">T</span><span>Post</span></Link><div className="mobile-header-actions"><ThemeButton /><Link to="/profile" className="mobile-profile" aria-label="Abrir perfil"><Avatar src={avatarAlex} alt="Alex Oliveira" size="small" /></Link></div></header>
+      <header className="mobile-header"><Link to="/" className="brand"><span className="brand-symbol">T</span><span>Post</span></Link><div className="mobile-header-actions"><ThemeButton /><Link to="/profile" className="mobile-profile" aria-label="Abrir perfil"><Avatar src="" alt={user.nome} size="small" /></Link></div></header>
 
       <main className="main-column"><Outlet /></main>
 
