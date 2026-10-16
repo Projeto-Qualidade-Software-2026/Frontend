@@ -1,0 +1,25 @@
+# Front web do TPost no Fly.io. Deploy: "fly deploy" na raiz do repositório.
+app = 'tpost-web'
+primary_region = 'gru'
+
+[build]
+  [build.args]
+    VITE_API_URL = 'https://tpost-api.fly.dev'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = 'GET'
+    path = '/'
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '256mb'
