@@ -102,13 +102,57 @@ describe('cliente da API', () => {
     const ana = await api.login('anasouza', SENHA)
 
     const [pedido] = await api.listFriendRequests()
-    expect(pedido.solicitante?.name).toBe('Carla Mendes')
+    expect(pedido.solicitante?.name).toBe('Diego Rocha')
 
     await api.acceptFriendRequest(pedido.id)
     const amigos = (await api.listFriends()).map((amizade) => api.friendOf(amizade, ana)?.name)
-    expect(amigos).toEqual(['Bruno Lima', 'Carla Mendes'])
+    expect(amigos).toEqual(['Bruno Lima', 'Diego Rocha', 'Carla Mendes', 'Elisa Prado'])
 
     await expect(api.sendFriendRequest(2)).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('feed: só próprios e de amigos, mais recentes primeiro, convertidos para a tela', async () => {
+    criarApiFalsa()
+    await api.login('anasouza', SENHA)
+
+    const feed = await api.getFeed()
+
+    expect(feed.items.map((post) => post.autor.usuario)).toEqual(['brunolima', 'carlamendes', 'carlamendes', 'elisaprado', 'anasouza'])
+    expect(feed.items[0]).toMatchObject({ conteudo: 'Pôr do sol de hoje no campus ficou incrível.', midia: { tipo: 'imagem' }, comentarios: 2, curtido_por_mim: false })
+    expect(feed.items[2].midia?.tipo).toBe('video')
+    expect(feed).toMatchObject({ page: 1, hasMore: false })
+  })
+
+  it('curtida idempotente devolve o total do back', async () => {
+    criarApiFalsa()
+    await api.login('anasouza', SENHA)
+
+    expect(await api.like(2)).toMatchObject({ curtidas: 46, curtido_por_mim: true })
+    expect(await api.like(2)).toMatchObject({ curtidas: 46, curtido_por_mim: true })
+    expect(await api.unlike(2)).toMatchObject({ curtidas: 45, curtido_por_mim: false })
+  })
+
+  it('publicação com foto vai em multipart (conteudo + imagem)', async () => {
+    const { chamadas } = criarApiFalsa()
+    await api.login('anasouza', SENHA)
+
+    const post = await api.createPost('Com foto', { tipo: 'imagem', file: new File(['png'], 'foto.png', { type: 'image/png' }) })
+
+    expect(post).toMatchObject({ conteudo: 'Com foto', midia: { tipo: 'imagem' } })
+    const envio = chamadas.find((c) => c.caminho === '/publicacoes')!
+    expect((envio.corpo as { imagem: File }).imagem.name).toBe('foto.png')
+  })
+
+  it('conversa: mensagens das mais recentes para as mais antigas, e "de_mim" pelo remetente', async () => {
+    criarApiFalsa()
+    await api.login('anasouza', SENHA)
+
+    const { participante, messages } = await api.getConversation(2)
+
+    expect(participante.nome).toBe('Bruno Lima')
+    expect(messages.items[0]).toMatchObject({ conteudo: 'Leva o livro de cálculo!', de_mim: false })
+    expect(messages.items.at(-1)).toMatchObject({ conteudo: 'Oi Bruno! Você vai à aula de hoje?', de_mim: true })
+    await expect(api.sendMessage(4, 'oi')).rejects.toMatchObject({ status: 403, message: 'Você só pode enviar mensagens para seus amigos.' })
   })
 
   it('atualiza o perfil', async () => {
@@ -120,7 +164,7 @@ describe('cliente da API', () => {
 })
 
 describe('modo demonstração (sem VITE_API_URL)', () => {
-  it('hasApi é falso e as chamadas falham sem tocar na rede', async () => {
+  it('o servidor de demonstração responde no formato do back, sem tocar na rede', async () => {
     vi.stubEnv('VITE_API_URL', '')
     vi.resetModules()
     const fetchEspiao = vi.fn()
@@ -129,7 +173,10 @@ describe('modo demonstração (sem VITE_API_URL)', () => {
     const demo = await import('../src/api')
 
     expect(demo.hasApi).toBe(false)
-    await expect(demo.getProfile()).rejects.toMatchObject({ status: 0 })
+    await expect(demo.getProfile()).rejects.toMatchObject({ status: 401 })
+    await demo.login('anasouza', '12345678')
+    expect((await demo.getProfile()).curso).toBe('Direito')
+    expect((await demo.getFeed()).items.length).toBeGreaterThan(0)
     expect(fetchEspiao).not.toHaveBeenCalled()
     vi.unstubAllEnvs()
   })
