@@ -355,15 +355,27 @@ describe('feed e publicação', () => {
     expect(window.location.pathname).toBe('/')
   })
 
-  it('moderação local bloqueia termos proibidos e o limite de 280 caracteres', async () => {
+  it('texto recusado pela moderação do back mostra o aviso, mantém o texto e libera ao editar', async () => {
     const { usuario } = await logado('/')
     const { texto, publicar } = await caixaDoFeed()
 
     await usuario.type(texto, 'vou te matar')
-    expect(publicar).toBeDisabled()
-    expect(screen.getByText('Revisão necessária')).toBeInTheDocument()
+    await usuario.click(publicar)
 
-    await usuario.clear(texto)
+    const aviso = await screen.findByText('Sua publicação não foi enviada porque viola as regras da comunidade.')
+    expect(aviso.closest('[role="alert"]')).toHaveTextContent('Conteúdo não enviado')
+    expect(texto).toHaveValue('vou te matar')
+    expect(publicar).toBeEnabled()
+
+    await usuario.type(texto, ' de rir')
+    expect(screen.queryByText('Conteúdo não enviado')).not.toBeInTheDocument()
+  })
+
+  it('o limite é de 280 caracteres', async () => {
+    const { usuario } = await logado('/')
+    const { texto, publicar } = await caixaDoFeed()
+
+    await usuario.click(texto)
     await usuario.click(texto)
     await usuario.paste('a'.repeat(281))
     expect(publicar).toBeDisabled()

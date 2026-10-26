@@ -16,6 +16,12 @@ const TEXTOS: Record<string, string> = {
   amizade_aceita: 'aceitou sua solicitação de amizade.',
 }
 
+// "IA" do modo demonstração: recusa estes termos como o back recusa o que a moderação bloqueia (403).
+const termosBloqueados = /\b(vou te matar|ameaç[ao]|ódio|kill|ofensivo)\b/i
+const bloqueado = (origem: 'publicacao' | 'comentario', texto: string) => termosBloqueados.test(texto)
+  ? json({ mensagem: `${origem === 'publicacao' ? 'Sua publicação não foi enviada' : 'Seu comentário não foi enviado'} porque viola as regras da comunidade.`, bloqueado: true, origem }, 403)
+  : null
+
 const agora = () => new Date().toISOString()
 const json = (body: unknown, status = 200): DemoResponse => ({ status, body })
 const mensagem = (texto: string, status: number) => json({ mensagem: texto }, status)
@@ -235,6 +241,8 @@ export function createDemoServer() {
       const conteudo = typeof corpo.conteudo === 'string' ? corpo.conteudo : ''
       if (!conteudo) return validacao({ conteudo: ['The conteudo field is required.'] })
       if (conteudo.length > 280) return validacao({ conteudo: ['The conteudo field must not be greater than 280 characters.'] })
+      const recusada = bloqueado('publicacao', conteudo)
+      if (recusada) return recusada
       const imagem = corpo.imagem instanceof File ? corpo.imagem : null
       const video = corpo.video instanceof File ? corpo.video : null
       if (imagem && video) return validacao({ imagem: ['Envie uma imagem ou um vídeo, não os dois.'] })
@@ -269,6 +277,8 @@ export function createDemoServer() {
       if (sufixo === '/comentarios' && metodo === 'POST') {
         const conteudo = typeof corpo.conteudo === 'string' ? corpo.conteudo : ''
         if (!conteudo || conteudo.length > 280) return validacao({ conteudo: ['The conteudo field is required.'] })
+        const recusado = bloqueado('comentario', conteudo)
+        if (recusado) return recusado
         const novo = { id: proximoId(db.comentarios), usuario_id: eu.id, publicacao_id: p.id, conteudo, criado_em: agora() }
         db.comentarios.push(novo)
         notificar(p.usuario_id, eu.id, 'comentario', p.id)

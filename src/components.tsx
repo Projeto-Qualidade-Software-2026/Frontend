@@ -3,7 +3,7 @@ import type { IconType } from 'react-icons'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import * as api from './api'
-import { ApiError } from './api'
+import { ApiError, isBlocked } from './api'
 import { readMedia } from './mediaFile'
 import { useApp } from './useApp'
 import type { Comment, FriendRelation, Media, News, Person, PersonResult, Post } from './data'
@@ -258,6 +258,15 @@ export function PostMedia({ media, onOpen }: { media: Media; onOpen: () => void 
   </button>
 }
 
+// Aviso de texto recusado pela moderação (403 do back). Diferente de um erro de rede: o texto
+// continua no campo para o usuário editar e tentar de novo.
+function BlockedNotice({ message }: { message: string }) {
+  return <div className="blocked-notice" role="alert">
+    <IoAlertCircleOutline size={20} aria-hidden="true" />
+    <div><strong>Conteúdo não enviado</strong><span>{message}</span><small>Edite o texto e tente de novo.</small></div>
+  </div>
+}
+
 // Comentários do post (GET /publicacoes/{id}/comentarios), em ordem de conversa, e o campo
 // para comentar (POST). O número no balão do card acompanha.
 function Comments({ postId }: { postId: number }) {
@@ -265,6 +274,7 @@ function Comments({ postId }: { postId: number }) {
   const [list, setList] = useState<Comment[] | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [error, setError] = useState<string | null>(null)
+  const [blocked, setBlocked] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [attempt, setAttempt] = useState(0)
 
@@ -278,13 +288,15 @@ function Comments({ postId }: { postId: number }) {
     const text = comment.trim()
     if (!text) return
     setError(null)
+    setBlocked(null)
     try {
       const created = await api.addComment(postId, text)
       setList((current) => [...(current ?? []), created])
       setComment('')
       commented(postId)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Não foi possível comentar.')
+      if (isBlocked(reason)) setBlocked(reason.message)
+      else setError(reason instanceof Error ? reason.message : 'Não foi possível comentar.')
     }
   }
 
@@ -294,9 +306,10 @@ function Comments({ postId }: { postId: number }) {
         : list.map((item) => <div key={item.id} className="comment"><Avatar src={item.autor.avatar} name={item.autor.nome} size={26} /><div className="comment-bubble"><div><strong>{item.autor.nome}</strong><small>{relativeTime(item.criado_em)}</small></div><p>{item.conteudo}</p></div></div>)}
     <form className="comment-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
       {me && <Avatar src={me.avatar} name={me.nome} size={26} />}
-      <input value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Escreva um comentário..." aria-label="Escreva um comentário" />
+      <input value={comment} onChange={(event) => { setComment(event.target.value); setBlocked(null) }} placeholder="Escreva um comentário..." aria-label="Escreva um comentário" />
       <button type="submit" className="send-icon" aria-label="Comentar" disabled={!comment.trim()}><IoSend size={16} /></button>
     </form>
+    {blocked && <BlockedNotice message={blocked} />}
     {error && <p className="form-error" role="alert">{error}</p>}
   </div>
 }
@@ -363,31 +376,32 @@ export function PostCard({ post: initial, linkAuthor = true, commentsOpen = fals
   </article>
 }
 
-const flaggedTerms = /\b(ameaç[ao]|violência|ódio|hate|kill|matar|ofensivo)\b/i
-
 // Caixa de publicar, como no X: embutida no topo do feed e também na janela aberta pelo
-// "Publicar" do menu (ou o "+" do celular). A moderação aparece quando há texto.
+// "Publicar" do menu (ou o "+" do celular). A moderação é feita pelo back (IA):
+// se ele recusar o texto, o aviso aparece aqui e o texto continua na caixa.
 export function Composer({ autoFocus, onPublished }: { autoFocus?: boolean; onPublished?: () => void }) {
   const { publish, me } = useApp()
   const [text, setText] = useState('')
   const [media, setMedia] = useState<{ preview: Media; file: File }>()
   const [mediaError, setMediaError] = useState<string | null>(null)
+  const [blocked, setBlocked] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const flagged = flaggedTerms.test(text)
   // Como na API, o texto é obrigatório; foto ou vídeo é opcional.
-  const valid = text.trim().length > 0 && text.length <= 280 && !flagged && !sending
+  const valid = text.trim().length > 0 && text.length <= 280 && !sending
   const submit = async () => {
     if (!valid) return
     setSending(true)
     setMediaError(null)
+    setBlocked(null)
     try {
       await publish(text.trim(), media && { tipo: media.preview.tipo, file: media.file })
       setText('')
       setMedia(undefined)
       onPublished?.()
     } catch (reason) {
-      setMediaError(reason instanceof Error ? reason.message : 'Não foi possível publicar.')
+      if (isBlocked(reason)) setBlocked(reason.message)
+      else setMediaError(reason instanceof Error ? reason.message : 'Não foi possível publicar.')
     } finally {
       setSending(false)
     }
@@ -396,10 +410,10 @@ export function Composer({ autoFocus, onPublished }: { autoFocus?: boolean; onPu
   return <form className="composer" onSubmit={(event) => { event.preventDefault(); submit() }}>
     {me && <Avatar src={me.avatar} name={me.nome} />}
     <div className="composer-body">
-      <textarea aria-label="O que está acontecendo na Toledo?" placeholder="O que está acontecendo na Toledo?" autoFocus={autoFocus} maxLength={320} rows={text ? 3 : 1} value={text} onChange={(event) => setText(event.target.value)} />
+      <textarea aria-label="O que está acontecendo na Toledo?" placeholder="O que está acontecendo na Toledo?" autoFocus={autoFocus} maxLength={320} rows={text ? 3 : 1} value={text} onChange={(event) => { setText(event.target.value); setBlocked(null) }} />
       {media && <span className="image-preview">{media.preview.tipo === 'video' ? <video src={media.preview.url} controls aria-label="Vídeo anexado" /> : <img src={media.preview.url} alt="Imagem anexada" />}<button type="button" aria-label={media.preview.tipo === 'video' ? 'Remover vídeo' : 'Remover imagem'} onClick={() => setMedia(undefined)}><IoClose size={14} /></button></span>}
       {mediaError && <p className="form-error" role="alert">{mediaError}</p>}
-      {text && <div className={`moderation-box${flagged ? ' needs-review' : ' approved'}`}><strong>{flagged ? 'Revisão necessária' : 'Tudo certo para publicar'}</strong><span>{flagged ? 'Encontramos termos que podem violar as regras da comunidade. Revise o texto.' : 'Não encontramos conteúdo que viole as regras da comunidade.'}</span><small>Análise prévia no navegador, antes de enviar</small></div>}
+      {blocked && <BlockedNotice message={blocked} />}
       <div className="composer-tools">
         <button type="button" className="icon-button is-accent" aria-label="Anexar foto ou vídeo" title="Foto ou vídeo" onClick={() => fileRef.current?.click()}><IoImageOutline size={20} /></button>
         <input ref={fileRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden aria-label="Escolher foto ou vídeo" onChange={(event) => { setMediaError(null); readMedia(event, (preview, file) => setMedia({ preview, file }), setMediaError) }} />

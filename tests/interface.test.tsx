@@ -107,6 +107,20 @@ describe('cartão de publicação', () => {
     expect(within(cartao).getByRole('button', { name: '2 comentários' })).toBeInTheDocument()
   })
 
+  it('comentário recusado pela moderação mostra o aviso e mantém o texto', async () => {
+    const { usuario } = abrirLogado('/')
+    const cartao = await cartaoCom('Alguém recomenda um livro bom pra ler no fim de semana?')
+
+    await usuario.click(within(cartao).getByRole('button', { name: '1 comentário' }))
+    const campo = within(cartao).getByLabelText('Escreva um comentário')
+    await usuario.type(campo, 'vou te matar')
+    await usuario.click(within(cartao).getByRole('button', { name: 'Comentar' }))
+
+    expect(await within(cartao).findByText('Seu comentário não foi enviado porque viola as regras da comunidade.')).toBeInTheDocument()
+    expect(campo).toHaveValue('vou te matar')
+    expect(within(cartao).getByRole('button', { name: '1 comentário' })).toBeInTheDocument()
+  })
+
   it('a curtida feita no feed aparece no post aberto', async () => {
     const { usuario } = abrirLogado('/')
     const texto = 'Alguém recomenda um livro bom pra ler no fim de semana?'

@@ -93,11 +93,14 @@ const toPage = <R, T>(page: LaravelPage<R>, convert: (item: R) => T): Page<T> =>
 
 export class ApiError extends Error {
   readonly status: number
+  // true quando a moderação do back recusou o texto (403 com "bloqueado": true).
+  readonly blocked: boolean
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, blocked = false) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.blocked = blocked
   }
 }
 
@@ -130,6 +133,11 @@ function errorMessage(status: number, body: unknown) {
   }
   return `Erro inesperado do servidor (${status}).`
 }
+
+// Moderação: { mensagem, bloqueado: true, origem } com status 403.
+const isBlockedBody = (body: unknown) => typeof body === 'object' && body !== null && (body as { bloqueado?: unknown }).bloqueado === true
+
+export const isBlocked = (error: unknown): error is ApiError => error instanceof ApiError && error.blocked
 
 let onUnauthorized: () => void = () => {}
 
@@ -168,7 +176,7 @@ async function request<T>(method: string, path: string, body?: unknown, isPublic
     setToken(null)
     onUnauthorized()
   }
-  if (status < 200 || status >= 300) throw new ApiError(errorMessage(status, payload), status)
+  if (status < 200 || status >= 300) throw new ApiError(errorMessage(status, payload), status, status === 403 && isBlockedBody(payload))
   return payload as T
 }
 

@@ -155,6 +155,22 @@ describe('cliente da API', () => {
     await expect(api.sendMessage(4, 'oi')).rejects.toMatchObject({ status: 403, message: 'Você só pode enviar mensagens para seus amigos.' })
   })
 
+  it('moderação: 403 com "bloqueado" vira ApiError.blocked; outro 403 não', async () => {
+    criarApiFalsa()
+    await api.login('anasouza', SENHA)
+
+    const erro = await api.createPost('vou te matar').catch((reason) => reason)
+    expect(api.isBlocked(erro)).toBe(true)
+    expect(erro).toMatchObject({ status: 403, blocked: true, message: 'Sua publicação não foi enviada porque viola as regras da comunidade.' })
+
+    const comentario = await api.addComment(1, 'kill').catch((reason) => reason)
+    expect(comentario).toMatchObject({ status: 403, blocked: true, message: 'Seu comentário não foi enviado porque viola as regras da comunidade.' })
+
+    const amigos = await api.sendMessage(4, 'oi').catch((reason) => reason)
+    expect(api.isBlocked(amigos)).toBe(false)
+    await expect(api.createPost('Bom dia!')).resolves.toMatchObject({ conteudo: 'Bom dia!' })
+  })
+
   it('atualiza o perfil', async () => {
     criarApiFalsa()
     await api.login('anasouza', SENHA)
