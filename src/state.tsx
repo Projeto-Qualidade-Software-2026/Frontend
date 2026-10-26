@@ -1,22 +1,26 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as api from './api'
 import { AppContext, type AppContextValue } from './appContext'
-import { createLocalPost } from './postsApi'
-import { seedPosts } from './data'
+import type { Person, Post } from './data'
+import type { ProfileExtras } from './postsApi'
 
-// Sem VITE_API_URL: login e cadastro só criam um usuário local para navegar.
-function demoUser(nome: string, identificador: string, email = ''): api.User {
-  const handle = identificador.replace(/@.*/, '').replace(/[^a-z0-9_.]/gi, '').toLowerCase() || 'visitante'
-  return { id: 0, nome: nome || handle, identificador_publico: handle, email }
+// Curso, ano, bio e foto do usuário logado, como o GET /perfil devolve.
+function extrasOf(user: api.User | null): ProfileExtras {
+  return { curso: user?.curso ?? '', ano: user?.ano ?? '', bio: user?.bio ?? '', avatar: user?.avatar_url ?? null }
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem('tpost-theme') === 'light' ? 'light' : 'dark')
-  const [posts, setPosts] = useState(seedPosts)
-  const [following, setFollowing] = useState<string[]>([])
   const [user, setUser] = useState<api.User | null>(null)
   // Com token salvo, espera o GET /perfil antes de decidir entre feed e login.
-  const [authReady, setAuthReady] = useState(() => !api.hasApi || !api.getToken())
+  const [authReady, setAuthReady] = useState(() => !api.getToken())
+  // Posts já carregados, por id: curtir, comentar ou apagar numa tela vale para todas.
+  const [posts, setPosts] = useState<Record<number, Post>>({})
+  const [deleted, setDeleted] = useState<number[]>([])
+  // Posts publicados nesta sessão: o feed põe no topo sem recarregar.
+  const [created, setCreated] = useState<number[]>([])
+  const [unreadNotifications, setUnreadNotifications] = useState(0)
+  const [unreadMessages, setUnreadMessages] = useState(0)
 
   useEffect(() => {
     localStorage.setItem('tpost-theme', theme)
@@ -33,33 +37,87 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [authReady])
 
+  // Contadores do sino e da aba Mensagens; falha de rede só deixa os números como estão.
+  const refreshCounts = useCallback(async () => {
+    try {
+      const [notifications, conversations] = await Promise.all([api.getNotifications(), api.getConversations()])
+      setUnreadNotifications(notifications.unread)
+      setUnreadMessages(conversations.reduce((total, item) => total + item.nao_lidas, 0))
+    } catch {
+      // Tenta de novo na próxima troca de tela.
+    }
+  }, [])
+
+  const remember = useCallback((list: Post[]) => {
+    if (list.length) setPosts((current) => ({ ...current, ...Object.fromEntries(list.map((post) => [post.id, post])) }))
+  }, [])
+
+  const extras = extrasOf(user)
+  const me: Person | null = useMemo(() => user ? { id: user.id, nome: user.nome, usuario: user.identificador_publico, avatar: user.avatar_url ?? null, curso: user.curso || null } : null, [user])
+
   const value: AppContextValue = {
     theme,
     toggleTheme: () => setTheme((current) => current === 'light' ? 'dark' : 'light'),
     user,
+    me,
+    extras,
     authReady,
     login: async (loginValue, senha) => {
-      setUser(api.hasApi ? await api.login(loginValue, senha) : demoUser('', loginValue, loginValue))
+      setUser(await api.login(loginValue, senha))
+      // O login não traz curso, bio nem foto: o perfil completo vem logo em seguida.
+      api.getProfile().then(setUser, () => {})
     },
     signup: async (data) => {
-      setUser(api.hasApi ? await api.register(data) : demoUser(data.nome, data.identificador_publico, data.email))
+      setUser(await api.register(data))
     },
     logout: async () => {
-      if (api.hasApi) await api.logout()
+      await api.logout()
       setUser(null)
-      setFollowing([])
+      setPosts({})
+      setCreated([])
+      setDeleted([])
     },
-    updateProfile: async (data) => {
+    // Nome, @, curso, ano e bio pelo PUT /perfil; a foto pelo POST /perfil/foto.
+    // O autor dos posts já carregados muda junto (nome, curso e foto).
+    updateProfile: async (data, typed, photo) => {
       if (!user) return
-      setUser(api.hasApi ? await api.updateProfile(data) : { ...user, ...data })
+      let updated = await api.updateProfile({ ...data, curso: typed.curso || null, ano: typed.ano || null, bio: typed.bio || null })
+      if (photo) updated = await api.uploadProfilePhoto(photo)
+      setUser(updated)
+      const author: Person = { id: updated.id, nome: updated.nome, usuario: updated.identificador_publico, avatar: updated.avatar_url ?? null, curso: updated.curso || null }
+      setPosts((current) => Object.fromEntries(Object.entries(current).map(([id, post]) => [id, post.autor.id === updated.id ? { ...post, autor: author } : post])))
     },
     posts,
-    publish: async (text) => {
-      if (user) setPosts((current) => [createLocalPost(text, user), ...current])
+    deleted,
+    created,
+    remember,
+    publish: async (text, media) => {
+      const post = await api.createPost(text, media)
+      remember([post])
+      setCreated((current) => [post.id, ...current])
     },
-    following,
-    setFollowing,
-    toggleFollow: (handle) => setFollowing((current) => current.includes(handle) ? current.filter((item) => item !== handle) : [...current, handle]),
+    // Só o autor apaga; o back leva junto curtidas, comentários e notificações.
+    deletePost: async (postId) => {
+      await api.deletePost(postId)
+      setDeleted((current) => [...current, postId])
+    },
+    // Curtida otimista: muda na hora e acerta com o total que o back devolve.
+    toggleLike: async (postId) => {
+      const post = posts[postId]
+      if (!post) return
+      const liking = !post.curtido_por_mim
+      remember([{ ...post, curtido_por_mim: liking, curtidas: post.curtidas + (liking ? 1 : -1) }])
+      try {
+        const state = liking ? await api.like(postId) : await api.unlike(postId)
+        setPosts((current) => current[postId] ? { ...current, [postId]: { ...current[postId], curtidas: state.curtidas, curtido_por_mim: state.curtido_por_mim } } : current)
+      } catch {
+        remember([post])
+      }
+    },
+    commented: (postId) => setPosts((current) => current[postId] ? { ...current, [postId]: { ...current[postId], comentarios: current[postId].comentarios + 1 } } : current),
+    unreadNotifications,
+    unreadMessages,
+    refreshCounts,
   }
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
