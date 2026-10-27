@@ -3,6 +3,8 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
+# O Electron (app desktop) é só de desenvolvimento: não baixa o binário dele na imagem web.
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 RUN npm ci --no-audit --no-fund
 COPY . .
 # A URL da API entra no bundle no momento do build (variável VITE_ do Vite).
