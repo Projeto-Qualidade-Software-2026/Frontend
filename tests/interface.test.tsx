@@ -11,7 +11,7 @@ function abrirLogado(caminho: string) {
   const api = criarApiFalsa()
   localStorage.setItem('tpost-token', api.emitirToken(1))
   window.history.pushState({}, '', caminho)
-  return { usuario: userEvent.setup(), ...render(<App />) }
+  return { api, usuario: userEvent.setup(), ...render(<App />) }
 }
 
 async function cartaoCom(texto: string) {
@@ -341,6 +341,78 @@ describe('mensagens', () => {
 
     await usuario.click(screen.getByRole('button', { name: 'Voltar' }))
     expect(await screen.findByRole('link', { name: 'Conversa com Bruno Lima' })).toHaveTextContent('Você: Levo sim!')
+  })
+})
+
+describe('mensagens: amigos sem conversa', () => {
+  // Na demonstração, Bruno, Carla e Elisa já conversam com a Ana; o Diego só pediu amizade.
+  const aceitarDiego = (api: ReturnType<typeof criarApiFalsa>) => { api.amizades.find((a) => a.id === 2)!.status = 'aceita' }
+
+  it('lista os amigos que ainda não têm conversa e abre a conversa ao tocar', async () => {
+    const api = criarApiFalsa()
+    aceitarDiego(api)
+    localStorage.setItem('tpost-token', api.emitirToken(1))
+    window.history.pushState({}, '', '/messages')
+    const usuario = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('Iniciar uma conversa')).toBeInTheDocument()
+    // Quem já tem conversa não se repete na lista de amigos.
+    expect(screen.queryByRole('link', { name: 'Enviar mensagem para Bruno Lima' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Conversa com Bruno Lima, 2 não lidas' })).toBeInTheDocument()
+
+    const diego = screen.getByRole('link', { name: 'Enviar mensagem para Diego Rocha' })
+    expect(diego).toHaveTextContent('@diegorocha · Administração')
+    await usuario.click(diego)
+
+    expect(window.location.pathname).toBe('/messages/4')
+    expect(await screen.findByText('Nenhuma mensagem ainda. Diga oi!')).toBeInTheDocument()
+    await usuario.type(screen.getByLabelText('Escreva uma mensagem'), 'Oi, Diego!')
+    await usuario.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+    expect(await screen.findByText('Oi, Diego!')).toBeInTheDocument()
+
+    // Depois da primeira mensagem ele passa para as conversas.
+    await usuario.click(screen.getByRole('button', { name: 'Voltar' }))
+    expect(await screen.findByRole('link', { name: 'Conversa com Diego Rocha' })).toHaveTextContent('Você: Oi, Diego!')
+    expect(screen.queryByText('Iniciar uma conversa')).toBeNull()
+  })
+
+  it('sem amigos novos, mostra só as conversas, sem a lista', async () => {
+    abrirLogado('/messages')
+
+    expect(await screen.findByRole('link', { name: 'Conversa com Carla Mendes' })).toBeInTheDocument()
+    expect(screen.queryByText('Iniciar uma conversa')).toBeNull()
+  })
+
+  it('sem conversas nem amigos, explica como achar pessoas', async () => {
+    const api = criarApiFalsa()
+    api.amizades.length = 0
+    localStorage.setItem('tpost-token', api.emitirToken(1))
+    window.history.pushState({}, '', '/messages')
+    const real = globalThis.fetch
+    // Sem mensagens: o back falso responde só as conversas da Ana, então esvazia a lista pelo corpo.
+    vi.stubGlobal('fetch', vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
+      const resposta = await real(entrada, init)
+      return String(entrada).endsWith('/conversas') ? new Response(JSON.stringify({ conversas: [] }), { status: 200 }) : resposta
+    }))
+    render(<App />)
+
+    expect(await screen.findByText(/Você ainda não tem amigos para conversar/)).toBeInTheDocument()
+  })
+
+  it('se a lista de amigos falhar, as conversas continuam aparecendo', async () => {
+    const api = criarApiFalsa()
+    localStorage.setItem('tpost-token', api.emitirToken(1))
+    window.history.pushState({}, '', '/messages')
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
+      if (String(entrada).endsWith('/amizades')) throw new TypeError('sem rede')
+      return real(entrada, init)
+    }))
+    render(<App />)
+
+    expect(await screen.findByRole('link', { name: 'Conversa com Bruno Lima, 2 não lidas' })).toBeInTheDocument()
+    expect(screen.queryByText('Iniciar uma conversa')).toBeNull()
   })
 })
 
