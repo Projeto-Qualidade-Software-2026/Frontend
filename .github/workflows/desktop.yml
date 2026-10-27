@@ -1,0 +1,60 @@
+name: Desktop
+
+# Gera o instalador do app desktop (Electron) para Windows.
+# - Tag "v*" (ex.: v1.0.0): builda e publica o instalador na página de Releases.
+# - Manual (Actions > Desktop > Run workflow): builda e deixa os arquivos como artefato do run.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  windows:
+    name: Instalador Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    # Só a publicação na Release precisa escrever no repositório.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      # Em tag, a versão do instalador é a da tag (v1.2.0 -> 1.2.0).
+      - name: Versão
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
+      # tsc + vite build no modo "desktop" (usa a API de produção do .env.desktop) + electron-builder.
+      - run: npm run desktop:pack
+        env:
+          VITE_API_URL: ${{ vars.APP_URL || 'https://tpost.com.br' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tpost-desktop-windows
+          path: |
+            release/TPost-Setup-*.exe
+            release/TPost-Portatil-*.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publicar na Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/TPost-Setup-*.exe release/TPost-Portatil-*.exe \
+            --title "TPost Desktop $GITHUB_REF_NAME" \
+            --notes "Aplicativo desktop do TPost para Windows. Baixe o instalador (Setup) ou a versão portátil (sem instalar). O Windows pode mostrar o aviso do SmartScreen: clique em Mais informações > Executar assim mesmo." \
+            || gh release upload "$GITHUB_REF_NAME" release/TPost-Setup-*.exe release/TPost-Portatil-*.exe --clobber

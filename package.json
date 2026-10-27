@@ -10,7 +10,11 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop": "npm run build:desktop && electron .",
+    "desktop:dev": "cross-env ELECTRON_START_URL=http://localhost:5173 electron .",
+    "build:desktop": "tsc -b && vite build --mode desktop",
+    "desktop:pack": "npm run build:desktop && electron-builder --win --publish never"
   },
   "dependencies": {
     "react": "^19.2.8",
@@ -27,10 +31,50 @@
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
     "@vitest/coverage-v8": "^5.0.4",
+    "cross-env": "^10.1.0",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0",
     "jsdom": "^30.1.2",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",
     "vitest": "^5.0.4"
+  },
+  "main": "electron/main.mjs",
+  "description": "TPost: rede social universitária (web e desktop)",
+  "author": "TPost",
+  "build": {
+    "appId": "br.com.tpost.desktop",
+    "productName": "TPost",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "TPost",
+      "artifactName": "TPost-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "TPost-Portatil-${version}.${ext}"
+    }
+  },
+  "allowScripts": {
+    "electron@45.0.0": true
   }
 }
