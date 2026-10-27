@@ -139,29 +139,48 @@ export function NotificationsPage() {
   </>
 }
 
-// GET /conversas: uma conversa por pessoa, a com mensagem mais recente primeiro.
+// GET /conversas: uma conversa por pessoa, a com mensagem mais recente primeiro. Abaixo, os
+// amigos (GET /amizades) com quem ainda não há conversa: tocar num deles abre a conversa vazia.
 export function MessagesPage() {
+  const { user } = useApp()
   const [items, setItems] = useState<Conversation[] | null>(null)
+  const [friends, setFriends] = useState<Person[]>([])
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let active = true
-    api.getConversations().then((list) => { if (active) { setItems(list); setError(null) } }, (reason) => { if (active) setError(reason) })
+    // Falhar ao listar os amigos não esconde as conversas: a lista de amigos só fica vazia.
+    const loadFriends = api.listFriends()
+      .then((list) => list.flatMap((friendship) => { const friend = user && api.friendOf(friendship, user); return friend ? [api.toPerson(friend)] : [] }))
+      .catch((): Person[] => [])
+    Promise.all([api.getConversations(), loadFriends]).then(([list, people]) => { if (active) { setItems(list); setFriends(people); setError(null) } }, (reason) => { if (active) setError(reason) })
     return () => { active = false }
-  }, [attempt])
+  }, [attempt, user])
+
+  const startable = items ? friends.filter((friend) => !items.some((item) => item.participante.id === friend.id)).sort((a, b) => a.nome.localeCompare(b.nome)) : []
 
   return <>
     <PageHeader title="Mensagens" />
     {error && !items ? <LoadError error={error} what="suas mensagens" onRetry={() => setAttempt((value) => value + 1)} />
       : !items ? <Loading label="Carregando conversas…" />
-        : items.length ? items.map((item) => {
-          const last = item.ultima
-          return <Link key={item.participante.id} to={`/messages/${item.participante.id}`} className="conversation" aria-label={`Conversa com ${item.participante.nome}${item.nao_lidas ? `, ${item.nao_lidas} não lidas` : ''}`}>
-            <span className="conversation-avatar"><Avatar src={item.participante.avatar} name={item.participante.nome} size={44} />{item.nao_lidas > 0 && <span className="conversation-count">{item.nao_lidas}</span>}</span>
-            <span className="conversation-copy"><span><strong>{item.participante.nome}</strong>{last && <small>{relativeTime(last.criado_em)}</small>}</span><span className={item.nao_lidas ? 'is-unread' : ''}>{last ? (last.de_mim ? 'Você: ' : '') + (last.conteudo || 'Foto') : 'Nenhuma mensagem ainda'}</span></span>
-          </Link>
-        }) : <div className="empty-state"><span className="empty-icon"><IoChatbubbleOutline size={28} /></span><strong>Suas mensagens</strong><span>Você ainda não tem conversas. Abra o perfil de um amigo e toque em “Mensagem”.</span></div>}
+        : <>
+          {items.map((item) => {
+            const last = item.ultima
+            return <Link key={item.participante.id} to={`/messages/${item.participante.id}`} className="conversation" aria-label={`Conversa com ${item.participante.nome}${item.nao_lidas ? `, ${item.nao_lidas} não lidas` : ''}`}>
+              <span className="conversation-avatar"><Avatar src={item.participante.avatar} name={item.participante.nome} size={44} />{item.nao_lidas > 0 && <span className="conversation-count">{item.nao_lidas}</span>}</span>
+              <span className="conversation-copy"><span><strong>{item.participante.nome}</strong>{last && <small>{relativeTime(last.criado_em)}</small>}</span><span className={item.nao_lidas ? 'is-unread' : ''}>{last ? (last.de_mim ? 'Você: ' : '') + (last.conteudo || 'Foto') : 'Nenhuma mensagem ainda'}</span></span>
+            </Link>
+          })}
+          {startable.length > 0 && <>
+            <div className="section-title">{items.length ? 'Iniciar uma conversa' : 'Converse com seus amigos'}</div>
+            {startable.map((friend) => <Link key={friend.id} to={`/messages/${friend.id}`} className="conversation" aria-label={`Enviar mensagem para ${friend.nome}`}>
+              <span className="conversation-avatar"><Avatar src={friend.avatar} name={friend.nome} size={44} /></span>
+              <span className="conversation-copy"><span><strong>{friend.nome}</strong></span><span>@{friend.usuario}{friend.curso ? ` · ${friend.curso}` : ''}</span></span>
+            </Link>)}
+          </>}
+          {!items.length && !startable.length && <div className="empty-state"><span className="empty-icon"><IoChatbubbleOutline size={28} /></span><strong>Suas mensagens</strong><span>Você ainda não tem amigos para conversar. Busque pessoas pelo @ e envie uma solicitação de amizade.</span></div>}
+        </>}
   </>
 }
 
